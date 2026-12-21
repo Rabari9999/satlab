@@ -1,0 +1,24 @@
+import assert from 'node:assert/strict';
+import {execFileSync} from 'node:child_process';
+import {GENESIS,DEMO_COINS,DEMO_SCRIPT,CHANGE_SCRIPT,parseTransaction,parsePsbt,planPayment,feeBump,scriptType} from '../docs/bitcoin.mjs';
+const cli=process.argv[2]||'./build/satlab';
+const native=(...args)=>JSON.parse(execFileSync(cli,args,{encoding:'utf8'}));
+const genesis=await parseTransaction(GENESIS);
+assert.deepEqual(genesis,native('inspect',GENESIS));
+assert.equal(genesis.txid,'4a5e1e4baab89f3a32518a88c31bc87f618f76673e2cc77ab2127b7afdeda33b');
+const segwit='02000000000101'+'1'.repeat(64)+'0000000000fdffffff010100000000000000015101015100000000';
+assert.deepEqual(await parseTransaction(segwit),native('inspect',segwit));
+assert.equal(scriptType('76a914'+'a'.repeat(40)+'88ac'),'P2PKH');
+assert.equal(scriptType('a914'+'a'.repeat(40)+'87'),'P2SH');
+for (const strategy of ['largest','smallest']) {
+  const plan=planPayment(DEMO_COINS,50000,5,DEMO_SCRIPT,CHANGE_SCRIPT,strategy);
+  const fromCli=native('plan',strategy,'50000','5',DEMO_SCRIPT,CHANGE_SCRIPT,...DEMO_COINS.map(c=>[c.txid,c.vout,c.value_sats,c.script].join(':')));
+  const {selected,...portable}=plan;
+  assert.deepEqual(portable,fromCli);
+  assert.deepEqual(await parsePsbt(plan.psbt),native('psbt',fromCli.psbt));
+}
+assert.deepEqual(feeBump(200,200,10,110,200),native('fee-bump','200','200','10','110','200'));
+await assert.rejects(parseTransaction(GENESIS.slice(0,-2)),/Truncated/);
+assert.throws(()=>planPayment(DEMO_COINS,200000,5,DEMO_SCRIPT,CHANGE_SCRIPT),/Insufficient/);
+assert.throws(()=>planPayment([DEMO_COINS[0],DEMO_COINS[0]],50000,5,DEMO_SCRIPT,CHANGE_SCRIPT),/Duplicate/);
+console.log('Native/browser conformance checks passed');

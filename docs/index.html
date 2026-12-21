@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Inspect Bitcoin transactions, build unsigned PSBTs and compare estimated fee-bump options locally in your browser.">
+<title>SatLab — Bitcoin Transaction Workbench</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar">
+<a class="brand" href="./"><span class="mark">₿</span><span>SatLab<small>BITCOIN ENGINEERING</small></span></a>
+<span class="local"><i></i> Local processing</span>
+<a class="source" href="https://github.com/Rabari9999/satlab">Source code ↗</a>
+</header>
+<main>
+<section class="intro"><div><p class="eyebrow">TRANSACTION WORKBENCH</p><h1>Understand what<br>your transaction does.</h1><p>Inspect serialized Bitcoin transactions, construct unsigned payments, and explore fee-bumping strategies with transparent calculations.</p></div><aside class="intro-card"><span class="chip">BIP 174</span><strong>Inspect. Plan. Verify.</strong><span>Browser demo uses real binary decoding and SHA-256. Sample UTXOs are synthetic.</span></aside></section>
+<nav class="tabs" aria-label="Workbench sections">
+<button class="tab active" data-tab="inspect">Transaction inspector</button>
+<button class="tab" data-tab="planner">Payment planner</button>
+<button class="tab" data-tab="fees">Fee scenarios</button>
+</nav>
+<section class="workspace" id="inspect">
+<div class="panel input-panel"><p class="eyebrow">INPUT</p><h2>Decode a transaction</h2><p>Paste raw transaction hex or a Base64 PSBT v0. Processing stays in this browser.</p>
+<div class="controls"><label for="format">Data format</label><select id="format"><option value="tx">Raw transaction hex</option><option value="psbt">PSBT Base64</option></select></div>
+<label for="raw">Serialized data</label><textarea id="raw" spellcheck="false" rows="7"></textarea>
+<div class="button-row"><button id="decode" class="primary">Analyze transaction</button><button id="example" class="secondary">Load example</button></div><p class="small" id="example-note">Example: Bitcoin’s genesis coinbase transaction (block 0).</p><p id="inspect-error" class="error" role="alert"></p></div>
+<div class="panel result-panel"><p class="eyebrow">DECODED DATA</p><h2>Transaction overview</h2><div id="tx-result" aria-live="polite"></div></div>
+</section>
+<section class="workspace hidden" id="planner">
+<div class="panel input-panel"><p class="eyebrow">UNSIGNED PAYMENT</p><h2>Fund a transaction</h2><p>Compare deterministic P2WPKH coin selection. Enter your test UTXOs, amount in satoshis and target fee rate.</p>
+<div class="fields"><label>Amount (sats)<input type="number" id="amount" value="50000" min="294"></label><label>Fee rate (sat/vB)<input type="number" id="rate" value="5" min="1"></label><label>Selection<select id="strategy"><option value="largest">Largest first</option><option value="smallest">Smallest first</option></select></label></div>
+<label for="destination">Recipient script (P2WPKH hex)</label><input id="destination" spellcheck="false"><label for="change-script">Change script (P2WPKH hex)</label><input id="change-script" spellcheck="false">
+<label for="coins">UTXOs (JSON)</label><textarea id="coins" spellcheck="false" rows="9"></textarea>
+<div class="button-row"><button class="primary" id="plan">Build unsigned PSBT</button><button class="secondary" id="sample-coins">Reset example</button></div>
+<p class="small">Synthetic dataset. The planner assumes compressed-key P2WPKH witnesses, a 294 sat dust threshold and 69 vB/input. Actual signed size may differ.</p><p id="plan-error" class="error" role="alert"></p></div>
+<div class="panel result-panel"><p class="eyebrow">FUNDING RESULT</p><h2>Payment breakdown</h2><div id="plan-result" aria-live="polite"></div></div>
+</section>
+<section class="workspace hidden" id="fees">
+<div class="panel input-panel"><p class="eyebrow">ESTIMATE</p><h2>Explore fee bumping</h2><p>Estimate the fee for a hypothetical replacement (RBF) or child transaction (CPFP) for an unconfirmed parent.</p>
+<div class="fields"><label>Parent fee (sats)<input id="parentFee" type="number" value="200" min="0"></label><label>Parent size (vB)<input id="parentSize" type="number" value="200" min="1"></label><label>Target (sat/vB)<input id="target" type="number" value="10" min="1"></label><label>Child size (vB)<input id="childSize" type="number" value="110" min="1"></label><label>Replacement size (vB)<input id="replaceSize" type="number" value="200" min="1"></label></div>
+<button class="primary" id="calculate">Compare fees</button><p id="fee-error" class="error" role="alert"></p></div>
+<div class="panel result-panel"><p class="eyebrow">ILLUSTRATIVE COMPARISON</p><h2>Fee strategies</h2><div id="fee-result" aria-live="polite"></div><div class="notice"><strong>Eligibility depends on your wallet and node.</strong><p>RBF needs a permitted replacement spending conflicting inputs. CPFP needs a spendable unconfirmed output. Calculations assume 1 sat/vB incremental and minimum relay fee, and omit other mempool conflicts, ancestors and policy checks. Confirmation time cannot be guaranteed.</p></div></div>
+</section>
+<section class="bottom"><div><strong>Privacy by design</strong><p>All input is parsed locally. The web demo never signs transactions or broadcasts to Bitcoin peers.</p></div><div><strong>Protocol tooling</strong><p>The companion C++20 CLI provides matching decoding, PSBT and planning operations with independent conformance checks.</p></div><div><strong>Designed for experimentation</strong><p>Use test coins and Bitcoin Core regtest to explore the transaction lifecycle with controlled blocks.</p></div></section>
+</main>
+<footer><span>SatLab · Open-source engineering project</span><span>Educational workbench · unaudited</span></footer>
+<script type="module" src="app.mjs"></script>
+</body>
+</html>
