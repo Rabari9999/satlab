@@ -1,0 +1,32 @@
+name: SatLab checks
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  native-and-browser:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: sudo apt-get update && sudo apt-get install -y cmake libssl-dev
+      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+      - run: cmake --build build -j2
+      - run: ctest --test-dir build --output-on-failure
+      - run: node tests/conformance.mjs ./build/satlab
+      - name: Download pinned Bitcoin Core for regtest
+        run: |
+          curl --fail --silent --show-error --location --retry 3 https://bitcoincore.org/bin/bitcoin-core-29.0/bitcoin-29.0-x86_64-linux-gnu.tar.gz -o bitcoin-core.tar.gz
+          echo "a681e4f6ce524c338a105f214613605bac6c33d58c31dc5135bbc02bc458bb6c  bitcoin-core.tar.gz" | sha256sum -c -
+          tar -xzf bitcoin-core.tar.gz
+      - run: python3 scripts/regtest.py --bitcoind ./bitcoin-29.0/bin/bitcoind --bitcoin-cli ./bitcoin-29.0/bin/bitcoin-cli --satlab ./build/satlab
+      - name: Fuzz transaction and PSBT parsers
+        run: |
+          cmake -S . -B build/fuzz -DCMAKE_CXX_COMPILER=clang++ -DSATLAB_FUZZ=ON
+          cmake --build build/fuzz --target satlab_fuzz -j2
+          cp -R tests/fuzz-seeds build/fuzz/corpus
+          ./build/fuzz/satlab_fuzz -runs=30000 -max_len=4096 build/fuzz/corpus
