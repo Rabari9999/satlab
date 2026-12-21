@@ -1,0 +1,115 @@
+#!/usr/bin/env python3
+"""Run SatLab against an isolated Bitcoin Core regtest wallet and node."""
+import argparse
+import decimal
+import json
+import socket
+import subprocess
+import tempfile
+import time
+
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("--bitcoind", default="bitcoind")
+parser.add_argument("--bitcoin-cli", default="bitcoin-cli")
+parser.add_argument("--satlab", default="./build/satlab")
+args = parser.parse_args()
+
+def available_port():
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        return sock.getsockname()[1]
+
+def checked(condition, label):
+    if not condition:
+        raise AssertionError(label)
+    print("PASS", label, flush=True)
+
+def sats(btc):
+    return int(decimal.Decimal(str(btc)) * 100_000_000)
+
+with tempfile.TemporaryDirectory(prefix="satlab-regtest-") as directory:
+    port = available_port()
+    common = ["-regtest", f"-datadir={directory}", f"-rpcport={port}"]
+    process = subprocess.Popen(
+        [args.bitcoind, *common, "-server=1", "-listen=0", "-dnsseed=0",
+         "-discover=0", "-connect=0", "-fallbackfee=0.0001", "-txindex=1"],
+        stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+    )
+    def rpc(command, *values, wallet=False):
+        arguments = [args.bitcoin_cli, *common]
+        if wallet:
+            arguments.append("-rpcwallet=satlab")
+        arguments += [command, *map(str, values)]
+        output = subprocess.check_output(arguments, text=True)
+        try:
+            return json.loads(output, parse_float=decimal.Decimal)
+        except json.JSONDecodeError:
+            return output.strip()
+
+    def cli(*values):
+        return json.loads(subprocess.check_output([args.satlab, *map(str,values)], text=True))
+
+    def sign(plan):
+        core_psbt = rpc("decodepsbt", plan["psbt"])
+        checked(sats(core_psbt["fee"]) == plan["fee_sats"], "Core agrees with PSBT fee")
+        signed = rpc("walletprocesspsbt", plan["psbt"], wallet=True)
+        final = rpc("finalizepsbt", signed["psbt"])
+        checked(final["complete"], "Core signs and finalizes unsigned PSBT")
+        decoded = rpc("decoderawtransaction", final["hex"])
+        native = cli("inspect", final["hex"])
+        checked(native["txid"] == decoded["txid"] and native["weight"] == decoded["weight"] and native["vsize"] == decoded["vsize"], "native parser agrees with signed Core transaction")
+        acceptance = rpc("testmempoolaccept", json.dumps([final["hex"]]))
+        checked(acceptance[0]["allowed"], "Core mempool accepts signed transaction")
+        return final["hex"], decoded
+
+    try:
+        for _ in range(120):
+            if process.poll() is not None:
+                raise RuntimeError(process.stderr.read().decode())
+            ready = subprocess.run([args.bitcoin_cli,*common,"getblockchaininfo"],
+                                   capture_output=True, text=True)
+            if ready.returncode == 0:
+                break
+            time.sleep(.25)
+        else:
+            raise RuntimeError("regtest node did not become ready")
+
+        rpc("createwallet", "satlab")
+        mine = rpc("getnewaddress", "", "bech32", wallet=True)
+        rpc("generatetoaddress", 101, mine)
+        destination = rpc("getnewaddress", "", "bech32", wallet=True)
+        change = rpc("getnewaddress", "", "bech32", wallet=True)
+        dest_script = rpc("getaddressinfo", destination, wallet=True)["scriptPubKey"]
+        change_script = rpc("getaddressinfo", change, wallet=True)["scriptPubKey"]
+        coin = rpc("listunspent", 1, wallet=True)[0]
+        encoded = f'{coin["txid"]}:{coin["vout"]}:{sats(coin["amount"])}:{coin["scriptPubKey"]}'
+        plan = cli("plan", "largest", 50_000, 5, dest_script, change_script, encoded)
+        raw, parent = sign(plan)
+        parent_id = rpc("sendrawtransaction", raw)
+        checked(parent_id == parent["txid"] and parent_id in rpc("getrawmempool"), "original enters mempool")
+
+        replacement = cli("plan", "largest", 50_000, 20, dest_script, change_script, encoded)
+        replacement_raw, replacement_tx = sign(replacement)
+        replacement_id = rpc("sendrawtransaction", replacement_raw)
+        checked(replacement_id in rpc("getrawmempool") and parent_id not in rpc("getrawmempool"), "higher-fee replacement displaces original")
+
+        output = replacement_tx["vout"][1]
+        change_coin = f'{replacement_id}:1:{sats(output["value"])}:{output["scriptPubKey"]["hex"]}'
+        child = cli("plan", "largest", 20_000, 30, dest_script, change_script, change_coin)
+        child_raw, child_tx = sign(child)
+        child_id = rpc("sendrawtransaction", child_raw)
+        checked(child_id in rpc("getrawmempool") and replacement_id in rpc("getrawmempool"), "child spends unconfirmed replacement output")
+
+        block = rpc("generatetoaddress", 1, mine)[0]
+        checked(rpc("getrawmempool") == [], "mining confirms both transactions")
+        rpc("invalidateblock", block)
+        checked(child_id in rpc("getrawmempool") and replacement_id in rpc("getrawmempool"), "invalidating block returns transactions to mempool")
+        rpc("reconsiderblock", block)
+        checked(rpc("getrawmempool") == [], "reconsidering block restores confirmations")
+        print("All Bitcoin Core regtest checks passed.", flush=True)
+    finally:
+        try:
+            rpc("stop")
+        except (subprocess.CalledProcessError, OSError):
+            process.terminate()
+        process.wait(timeout=15)
