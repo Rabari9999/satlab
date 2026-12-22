@@ -3,6 +3,7 @@
 import argparse
 import decimal
 import json
+from pathlib import Path
 import socket
 import subprocess
 import tempfile
@@ -12,7 +13,9 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--bitcoind", default="bitcoind")
 parser.add_argument("--bitcoin-cli", default="bitcoin-cli")
 parser.add_argument("--satlab", default="./build/satlab")
+parser.add_argument("--report", type=Path, help="write the verified transaction lifecycle as JSON")
 args = parser.parse_args()
+checks = []
 
 def available_port():
     with socket.socket() as sock:
@@ -23,6 +26,7 @@ def checked(condition, label):
     if not condition:
         raise AssertionError(label)
     print("PASS", label, flush=True)
+    checks.append(label)
 
 def sats(btc):
     return int(decimal.Decimal(str(btc)) * 100_000_000)
@@ -57,7 +61,13 @@ with tempfile.TemporaryDirectory(prefix="satlab-regtest-") as directory:
         checked(final["complete"], "Core signs and finalizes unsigned PSBT")
         decoded = rpc("decoderawtransaction", final["hex"])
         native = cli("inspect", final["hex"])
-        checked(native["txid"] == decoded["txid"] and native["weight"] == decoded["weight"] and native["vsize"] == decoded["vsize"], "native parser agrees with signed Core transaction")
+        same_header = all(native[key] == decoded[key] for key in ("txid", "version", "locktime", "size", "weight", "vsize"))
+        outpoints = [(item["txid"], item["vout"], item["sequence"]) for item in native["inputs"]]
+        core_outpoints = [(item["txid"], item["vout"], item["sequence"]) for item in decoded["vin"]]
+        outputs = [(item["value_sats"], item["script"]) for item in native["outputs"]]
+        core_outputs = [(sats(item["value"]), item["scriptPubKey"]["hex"]) for item in decoded["vout"]]
+        checked(same_header and native["wtxid"] == decoded["hash"] and outpoints == core_outpoints and outputs == core_outputs,
+                "native parser agrees with Core hashes, sizes, outpoints and outputs")
         acceptance = rpc("testmempoolaccept", json.dumps([final["hex"]]))
         checked(acceptance[0]["allowed"], "Core mempool accepts signed transaction")
         return final["hex"], decoded
@@ -91,21 +101,44 @@ with tempfile.TemporaryDirectory(prefix="satlab-regtest-") as directory:
         replacement = cli("plan", "largest", 50_000, 20, dest_script, change_script, encoded)
         replacement_raw, replacement_tx = sign(replacement)
         replacement_id = rpc("sendrawtransaction", replacement_raw)
-        checked(replacement_id in rpc("getrawmempool") and parent_id not in rpc("getrawmempool"), "higher-fee replacement displaces original")
+        checked(rpc("getrawmempool") == [replacement_id] and replacement["fee_sats"] > plan["fee_sats"],
+                "higher-fee replacement displaces original")
 
         output = replacement_tx["vout"][1]
         change_coin = f'{replacement_id}:1:{sats(output["value"])}:{output["scriptPubKey"]["hex"]}'
         child = cli("plan", "largest", 20_000, 30, dest_script, change_script, change_coin)
         child_raw, child_tx = sign(child)
         child_id = rpc("sendrawtransaction", child_raw)
-        checked(child_id in rpc("getrawmempool") and replacement_id in rpc("getrawmempool"), "child spends unconfirmed replacement output")
+        checked(rpc("getmempoolentry", child_id)["depends"] == [replacement_id],
+                "mempool records the child's dependency on the unconfirmed replacement")
 
         block = rpc("generatetoaddress", 1, mine)[0]
-        checked(rpc("getrawmempool") == [], "mining confirms both transactions")
+        checked(rpc("getrawmempool") == [] and rpc("getblock", block)["tx"][1:] == [replacement_id, child_id],
+                "mined block contains the parent before its child")
         rpc("invalidateblock", block)
-        checked(child_id in rpc("getrawmempool") and replacement_id in rpc("getrawmempool"), "invalidating block returns transactions to mempool")
+        checked(set(rpc("getrawmempool")) == {child_id, replacement_id} and rpc("getbestblockhash") != block,
+                "invalidating the block returns both transactions to the mempool")
         rpc("reconsiderblock", block)
-        checked(rpc("getrawmempool") == [], "reconsidering block restores confirmations")
+        checked(rpc("getrawmempool") == [] and rpc("getbestblockhash") == block,
+                "reconsidering the block restores the chain tip and confirmations")
+        if args.report:
+            transactions = []
+            for role, tx, raw_hex, payment in (
+                ("Original payment", parent, raw, plan),
+                ("Higher-fee replacement", replacement_tx, replacement_raw, replacement),
+                ("Child spending unconfirmed change", child_tx, child_raw, child),
+            ):
+                transactions.append({
+                    "role": role, "txid": tx["txid"], "wtxid": tx["hash"], "weight": tx["weight"],
+                    "vsize": tx["vsize"], "fee_sats": payment["fee_sats"], "hex": raw_hex,
+                    "unsigned_psbt": payment["psbt"],
+                })
+            report = {
+                "network": "regtest", "bitcoin_core": rpc("getnetworkinfo")["subversion"],
+                "transactions": transactions, "block": {"hash": block, "height": rpc("getblockcount")},
+                "checks": checks,
+            }
+            args.report.write_text(json.dumps(report, indent=2) + "\n", encoding="utf8")
         print("All Bitcoin Core regtest checks passed.", flush=True)
     finally:
         try:

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
+import {readFileSync} from 'node:fs';
 import {GENESIS,DEMO_COINS,DEMO_SCRIPT,CHANGE_SCRIPT,parseTransaction,parsePsbt,planPayment,feeBump,scriptType} from '../docs/bitcoin.mjs';
 const cli=process.argv[2]||'./build/satlab';
 const native=(...args)=>JSON.parse(execFileSync(cli,args,{encoding:'utf8'}));
@@ -21,4 +22,15 @@ assert.deepEqual(feeBump(200,200,10,110,200),native('fee-bump','200','200','10',
 await assert.rejects(parseTransaction(GENESIS.slice(0,-2)),/Truncated/);
 assert.throws(()=>planPayment(DEMO_COINS,200000,5,DEMO_SCRIPT,CHANGE_SCRIPT),/Insufficient/);
 assert.throws(()=>planPayment([DEMO_COINS[0],DEMO_COINS[0]],50000,5,DEMO_SCRIPT,CHANGE_SCRIPT),/Duplicate/);
+if (process.argv[3]) {
+  const report = JSON.parse(readFileSync(process.argv[3], 'utf8'));
+  assert.equal(report.network, 'regtest');
+  assert.equal(report.transactions.length, 3);
+  for (const fixture of report.transactions) {
+    const transaction = await parseTransaction(fixture.hex);
+    for (const key of ['txid', 'wtxid', 'weight', 'vsize']) assert.equal(transaction[key], fixture[key]);
+    assert.deepEqual(transaction, native('inspect', fixture.hex));
+    assert.equal((await parsePsbt(fixture.unsigned_psbt)).fee_sats, fixture.fee_sats);
+  }
+}
 console.log('Native/browser conformance checks passed');

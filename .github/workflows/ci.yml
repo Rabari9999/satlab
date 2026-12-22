@@ -17,13 +17,17 @@ jobs:
       - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
       - run: cmake --build build -j2
       - run: ctest --test-dir build --output-on-failure
-      - run: node tests/conformance.mjs ./build/satlab
       - name: Download pinned Bitcoin Core for regtest
         run: |
           curl --fail --silent --show-error --location --retry 3 https://bitcoincore.org/bin/bitcoin-core-29.0/bitcoin-29.0-x86_64-linux-gnu.tar.gz -o bitcoin-core.tar.gz
           echo "a681e4f6ce524c338a105f214613605bac6c33d58c31dc5135bbc02bc458bb6c  bitcoin-core.tar.gz" | sha256sum -c -
           tar -xzf bitcoin-core.tar.gz
-      - run: python3 scripts/regtest.py --bitcoind ./bitcoin-29.0/bin/bitcoind --bitcoin-cli ./bitcoin-29.0/bin/bitcoin-cli --satlab ./build/satlab
+      - run: python3 scripts/regtest.py --bitcoind ./bitcoin-29.0/bin/bitcoind --bitcoin-cli ./bitcoin-29.0/bin/bitcoin-cli --satlab ./build/satlab --report build/regtest.json
+      - run: node tests/conformance.mjs ./build/satlab build/regtest.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bitcoin-core-regtest-report
+          path: build/regtest.json
       - name: Fuzz transaction and PSBT parsers
         run: |
           cmake -S . -B build/fuzz -DCMAKE_CXX_COMPILER=clang++ -DSATLAB_FUZZ=ON
