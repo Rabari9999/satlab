@@ -18,6 +18,7 @@
 <button class="tab active" data-tab="inspect">Transaction inspector</button>
 <button class="tab" data-tab="planner">Payment planner</button>
 <button class="tab" data-tab="fees">Fee scenarios</button>
+<button class="tab" data-tab="regtest">Regtest results</button>
 </nav>
 <section class="workspace" id="inspect">
 <div class="panel input-panel"><p class="eyebrow">INPUT</p><h2>Decode a transaction</h2><p>Paste raw transaction hex or a Base64 PSBT v0. Processing stays in this browser.</p>
@@ -41,7 +42,11 @@
 <button class="primary" id="calculate">Compare fees</button><p id="fee-error" class="error" role="alert"></p></div>
 <div class="panel result-panel"><p class="eyebrow">ILLUSTRATIVE COMPARISON</p><h2>Fee strategies</h2><div id="fee-result" aria-live="polite"></div><div class="notice"><strong>Eligibility depends on your wallet and node.</strong><p>RBF needs a permitted replacement spending conflicting inputs. CPFP needs a spendable unconfirmed output. Calculations assume 1 sat/vB incremental and minimum relay fee, and omit other mempool conflicts, ancestors and policy checks. Confirmation time cannot be guaranteed.</p></div></div>
 </section>
-<section class="bottom"><div><strong>Privacy by design</strong><p>All input is parsed locally. The web demo never signs transactions or broadcasts to Bitcoin peers.</p></div><div><strong>Protocol tooling</strong><p>The companion C++20 CLI provides matching decoding, PSBT and planning operations with independent conformance checks.</p></div><div><strong>Designed for experimentation</strong><p>Use test coins and Bitcoin Core regtest to explore the transaction lifecycle with controlled blocks.</p></div></section>
+<section class="workspace hidden" id="regtest">
+  <div class="panel input-panel"><h2>Follow a regtest payment</h2><p>Bitcoin Core recorded this run on an isolated local chain using test coins. Open any transaction in the inspector to decode its original bytes.</p><p><a href="regtest.json">Download the report</a> · <a href="https://github.com/Rabari9999/satlab#reproduce-on-bitcoin-core">Reproduce the run</a></p><div id="regtest-transactions" aria-live="polite">Loading report…</div></div>
+  <div class="panel result-panel"><h2>Verification results</h2><div id="regtest-checks"></div></div>
+</section>
+<section class="bottom"><div><strong>Local processing</strong><p>The workbench decodes inputs in your browser. Signing, broadcasting and chain experiments run in the separate regtest harness.</p></div><div><strong>C++20 CLI</strong><p>Run transaction decoding, PSBT inspection and planning from the command line or in CI.</p></div></section>
 </main>
 <footer><span>SatLab · Open-source engineering project</span><span>Educational workbench · unaudited</span></footer>
 <script type="module" src="app.mjs"></script>

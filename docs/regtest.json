@@ -1,0 +1,60 @@
+{
+  "network": "regtest",
+  "bitcoin_core": "/Satoshi:29.0.0/",
+  "transactions": [
+    {
+      "role": "Original payment",
+      "txid": "19b9b34307487e2b142b2265171c20c67fff9d8d112d8a8c020daacd3566ebea",
+      "wtxid": "54d48823c554973c63685364253ba74eb54ca87b2a3a97da8fb96250ae7d609f",
+      "weight": 561,
+      "vsize": 141,
+      "fee_sats": 710,
+      "hex": "0200000000010190d6d5a89b3738dd655b7795d9f7ea7a911e824cc2e2a5511117df706b0339f50000000000fdffffff0250c300000000000016001446ab4886902b309968ac0e7ecc7f11fcd0ff8fb9ea2b052a01000000160014dee0bd1fc2a47826fee220b364797238ce128ae502473044022005942617ec3c95954b8b5fd705a060f79c9ff388df71c1893b3dc069aa7d1658022019ae9b55ebeaadba36a0d28c628c3251ff9b46d6cfe519cf8b009c47b8518a43012102ad826a3c38e2e6a79bc0a8ad9db3fe89b08df6950dd29793dfe79555ce8694d800000000",
+      "unsigned_psbt": "cHNidP8BAHECAAAAAZDW1aibNzjdZVt3ldn36nqRHoJMwuKlUREX33BrAzn1AAAAAAD9////AlDDAAAAAAAAFgAURqtIhpArMJlorA5+zH8R/ND/j7nqKwUqAQAAABYAFN7gvR/CpHgm/uIgs2R5cjjOEorlAAAAAAABAR8A8gUqAQAAABYAFC36IIz0imAXronafZohJk9jW7WPAAAA"
+    },
+    {
+      "role": "Higher-fee replacement",
+      "txid": "1ceaaf37c21ce6642999a50ee2d8d6faa3d99b4946fe6f871680dc3911a296b2",
+      "wtxid": "230b7621c0f42a247a40de52fb9996f61738b7273aba549352171180ddcd78cc",
+      "weight": 561,
+      "vsize": 141,
+      "fee_sats": 2840,
+      "hex": "0200000000010190d6d5a89b3738dd655b7795d9f7ea7a911e824cc2e2a5511117df706b0339f50000000000fdffffff0250c300000000000016001446ab4886902b309968ac0e7ecc7f11fcd0ff8fb99823052a01000000160014dee0bd1fc2a47826fee220b364797238ce128ae502473044022025fea2fc22ef85017ee1950d18222d22f0ef6cdbb77fa599a5ad6590cdfb98400220256cb88304ce62f5f99d34fb08cb65c5b08110f2ce3812ad0025fbfb32d8e4ff012102ad826a3c38e2e6a79bc0a8ad9db3fe89b08df6950dd29793dfe79555ce8694d800000000",
+      "unsigned_psbt": "cHNidP8BAHECAAAAAZDW1aibNzjdZVt3ldn36nqRHoJMwuKlUREX33BrAzn1AAAAAAD9////AlDDAAAAAAAAFgAURqtIhpArMJlorA5+zH8R/ND/j7mYIwUqAQAAABYAFN7gvR/CpHgm/uIgs2R5cjjOEorlAAAAAAABAR8A8gUqAQAAABYAFC36IIz0imAXronafZohJk9jW7WPAAAA"
+    },
+    {
+      "role": "Child spending unconfirmed change",
+      "txid": "e4bd0821dc101698a82e36f482425d20f7f3c6ba64c845cdbef6fc4cd4204888",
+      "wtxid": "599a478df2a61039e3cc3e02841720d6047e041e10b1c0d63bac99b40df35813",
+      "weight": 561,
+      "vsize": 141,
+      "fee_sats": 4260,
+      "hex": "02000000000101b296a21139dc8016876ffe46499bd9a3fad6d8e20ea5992964e61cc237afea1c0100000000fdffffff02204e00000000000016001446ab4886902b309968ac0e7ecc7f11fcd0ff8fb9d4c4042a01000000160014dee0bd1fc2a47826fee220b364797238ce128ae50247304402206849aa81ed9746d7f5c2b722778a592789aac419e780ad1167ae63dc0ab24ac70220619fa33b97004929546119bd35afa8e743e009acb20db35da341e6c0011d02c7012103669478124c381cc53efa76cb5f691a170dcbabed6db9966d972a51b6ccfb575e00000000",
+      "unsigned_psbt": "cHNidP8BAHECAAAAAbKWohE53IAWh2/+Rkmb2aP61tjiDqWZKWTmHMI3r+ocAQAAAAD9////AiBOAAAAAAAAFgAURqtIhpArMJlorA5+zH8R/ND/j7nUxAQqAQAAABYAFN7gvR/CpHgm/uIgs2R5cjjOEorlAAAAAAABAR+YIwUqAQAAABYAFN7gvR/CpHgm/uIgs2R5cjjOEorlAAAA"
+    }
+  ],
+  "block": {
+    "hash": "010a7d22cd516bb582e76c0a18c6f0643a22325abd58151be80b8a5328511b00",
+    "height": 102
+  },
+  "checks": [
+    "Core agrees with PSBT fee",
+    "Core signs and finalizes unsigned PSBT",
+    "native parser agrees with Core hashes, sizes, outpoints and outputs",
+    "Core mempool accepts signed transaction",
+    "original enters mempool",
+    "Core agrees with PSBT fee",
+    "Core signs and finalizes unsigned PSBT",
+    "native parser agrees with Core hashes, sizes, outpoints and outputs",
+    "Core mempool accepts signed transaction",
+    "higher-fee replacement displaces original",
+    "Core agrees with PSBT fee",
+    "Core signs and finalizes unsigned PSBT",
+    "native parser agrees with Core hashes, sizes, outpoints and outputs",
+    "Core mempool accepts signed transaction",
+    "mempool records the child's dependency on the unconfirmed replacement",
+    "mined block contains the parent before its child",
+    "invalidating the block returns both transactions to the mempool",
+    "reconsidering the block restores the chain tip and confirmations"
+  ]
+}

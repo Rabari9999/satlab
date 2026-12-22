@@ -60,6 +60,54 @@ function compareFees(){
   }catch(e){byId('fee-error').textContent=e.message;byId('fee-result').textContent='No valid estimate to display.';}
 }
 function selectTab(name){document.querySelectorAll('.tab').forEach(t=>{const selected=t.dataset.tab===name;t.classList.toggle('active',selected);t.setAttribute('aria-pressed',String(selected));});document.querySelectorAll('.workspace').forEach(panel=>panel.classList.toggle('hidden',panel.id!==name));}
-document.querySelectorAll('.tab').forEach(t=>t.addEventListener('click',()=>selectTab(t.dataset.tab)));
+async function showRegtest(){
+  const transactions = byId('regtest-transactions');
+  if (transactions.dataset.loaded) return;
+  transactions.dataset.loaded = 'true';
+  try {
+    const response = await fetch('./regtest.json');
+    if (!response.ok) throw Error('Could not load the report');
+    const report = await response.json();
+    transactions.replaceChildren();
+    for (const tx of report.transactions) {
+      const card = document.createElement('div');
+      card.className = 'item';
+      const title = document.createElement('strong');
+      title.textContent = tx.role;
+      const summary = document.createElement('p');
+      summary.textContent = fmt(tx.fee_sats) + ' sats · ' + fmt(tx.vsize) + ' vB';
+      const inspect = document.createElement('button');
+      inspect.className = 'secondary';
+      inspect.textContent = 'Inspect transaction';
+      inspect.onclick = () => {
+        selectTab('inspect');
+        byId('format').value = 'tx';
+        byId('raw').value = tx.hex;
+        byId('example-note').textContent = tx.role + ' · Bitcoin Core regtest';
+        decode();
+        byId('decode').focus();
+      };
+      card.append(title, summary, inspect);
+      transactions.append(card);
+    }
+    const checks = byId('regtest-checks');
+    const summary = document.createElement('p');
+    summary.textContent = report.bitcoin_core + ' · Block ' + report.block.height + ' · ' + report.checks.length + ' passed checks';
+    const list = document.createElement('ul');
+    for (const check of report.checks) {
+      const line = document.createElement('li');
+      line.textContent = check;
+      list.append(line);
+    }
+    checks.replaceChildren(summary, list);
+  } catch (error) {
+    delete transactions.dataset.loaded;
+    transactions.textContent = error.message;
+  }
+}
+document.querySelectorAll('.tab').forEach(tab => tab.addEventListener('click', () => {
+  selectTab(tab.dataset.tab);
+  if (tab.dataset.tab === 'regtest') showRegtest();
+}));
 byId('decode').onclick=decode;byId('example').onclick=loadExample;byId('format').onchange=()=>{byId('raw').value='';byId('example-note').textContent='Paste data or load an example.';};
 byId('plan').onclick=buildPlan;byId('sample-coins').onclick=resetPlanner;byId('calculate').onclick=compareFees;selectTab('inspect');loadExample();resetPlanner();compareFees();
