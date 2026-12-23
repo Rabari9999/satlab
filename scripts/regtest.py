@@ -14,7 +14,10 @@ parser.add_argument("--bitcoind", default="bitcoind")
 parser.add_argument("--bitcoin-cli", default="bitcoin-cli")
 parser.add_argument("--satlab", default="./build/satlab")
 parser.add_argument("--report", type=Path, help="write the verified transaction lifecycle as JSON")
+parser.add_argument("--startup-timeout", type=float, default=30, metavar="SECONDS")
 args = parser.parse_args()
+if not 0 < args.startup_timeout < float("inf"):
+    parser.error("--startup-timeout must be a positive finite duration")
 checks = []
 
 def available_port():
@@ -31,27 +34,51 @@ def checked(condition, label):
 def sats(btc):
     return int(decimal.Decimal(str(btc)) * 100_000_000)
 
+def stop_node(process, stop):
+    if process.poll() is not None:
+        return
+    try:
+        stop()
+        process.wait(timeout=10)
+        return
+    except (OSError, subprocess.SubprocessError):
+        process.terminate()
+    try:
+        process.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        process.wait()
+
 with tempfile.TemporaryDirectory(prefix="satlab-regtest-") as directory:
     port = available_port()
     common = ["-regtest", f"-datadir={directory}", f"-rpcport={port}"]
-    process = subprocess.Popen(
-        [args.bitcoind, *common, "-server=1", "-listen=0", "-dnsseed=0",
-         "-discover=0", "-connect=0", "-fallbackfee=0.0001", "-txindex=1"],
-        stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
-    )
-    def rpc(command, *values, wallet=False):
+    log_path = Path(directory) / "node-console.log"
+    with log_path.open("wb") as log:
+        process = subprocess.Popen(
+            [args.bitcoind, *common, "-server=1", "-listen=0", "-dnsseed=0",
+             "-discover=0", "-connect=0", "-fallbackfee=0.0001", "-txindex=1", "-printtoconsole=1"],
+            stdout=log, stderr=subprocess.STDOUT,
+        )
+    def node_error(message):
+        with log_path.open("rb") as log:
+            log.seek(0, 2)
+            log.seek(max(0, log.tell() - 4096))
+            tail = log.read().decode(errors="replace").strip()
+        return RuntimeError(f"{message}\n{tail}" if tail else message)
+
+    def rpc(command, *values, wallet=False, timeout=30):
         arguments = [args.bitcoin_cli, *common]
         if wallet:
             arguments.append("-rpcwallet=satlab")
         arguments += [command, *map(str, values)]
-        output = subprocess.check_output(arguments, text=True)
+        output = subprocess.check_output(arguments, text=True, timeout=timeout)
         try:
             return json.loads(output, parse_float=decimal.Decimal)
         except json.JSONDecodeError:
             return output.strip()
 
     def cli(*values):
-        return json.loads(subprocess.check_output([args.satlab, *map(str,values)], text=True))
+        return json.loads(subprocess.check_output([args.satlab, *map(str, values)], text=True, timeout=30))
 
     def sign(plan):
         core_psbt = rpc("decodepsbt", plan["psbt"])
@@ -73,16 +100,20 @@ with tempfile.TemporaryDirectory(prefix="satlab-regtest-") as directory:
         return final["hex"], decoded
 
     try:
-        for _ in range(120):
+        deadline = time.monotonic() + args.startup_timeout
+        while (remaining := deadline - time.monotonic()) > 0:
             if process.poll() is not None:
-                raise RuntimeError(process.stderr.read().decode())
-            ready = subprocess.run([args.bitcoin_cli,*common,"getblockchaininfo"],
-                                   capture_output=True, text=True)
-            if ready.returncode == 0:
-                break
-            time.sleep(.25)
+                raise node_error(f"regtest node exited with status {process.returncode}")
+            try:
+                ready = subprocess.run([args.bitcoin_cli, *common, "getblockchaininfo"],
+                                       capture_output=True, timeout=min(remaining, 1))
+                if ready.returncode == 0:
+                    break
+            except subprocess.TimeoutExpired:
+                pass
+            time.sleep(max(0, min(.25, deadline - time.monotonic())))
         else:
-            raise RuntimeError("regtest node did not become ready")
+            raise node_error("regtest node did not become ready before the startup timeout")
 
         rpc("createwallet", "satlab")
         mine = rpc("getnewaddress", "", "bech32", wallet=True)
@@ -141,8 +172,4 @@ with tempfile.TemporaryDirectory(prefix="satlab-regtest-") as directory:
             args.report.write_text(json.dumps(report, indent=2) + "\n", encoding="utf8")
         print("All Bitcoin Core regtest checks passed.", flush=True)
     finally:
-        try:
-            rpc("stop")
-        except (subprocess.CalledProcessError, OSError):
-            process.terminate()
-        process.wait(timeout=15)
+        stop_node(process, lambda: rpc("stop", timeout=2))
