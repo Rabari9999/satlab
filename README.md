@@ -60,6 +60,16 @@ For a Homebrew OpenSSL installation, add `-DOPENSSL_ROOT_DIR="$(brew --prefix op
 
 The last command models a 200-vB parent paying 200 sats, a 10 sat/vB target, a 110-vB child and a 200-vB replacement. Under the stated relay-fee assumptions, the child needs 2,900 sats and the replacement needs 2,000 sats. Output is JSON for scripting and independent checks.
 
+### Inspect a batch from standard input
+
+Use one `tx HEX` or `psbt BASE64` record per line. The command skips empty lines and emits one JSON object per record, with the input line number and either decoded data or an error code. Processing continues after a malformed or oversized record. The process exits with status 1 if any record fails.
+
+```bash
+./build/satlab batch < fixtures.txt > decoded.jsonl
+```
+
+This keeps the serialized inputs off the command line and allows one process to inspect a stream of fixtures. Successful records contain the same data as the corresponding single-item commands.
+
 ### Run the browser workbench locally
 
 ```bash

@@ -4,6 +4,7 @@
 #include <limits>
 #include <stdexcept>
 #include <string_view>
+#include <vector>
 
 namespace {
 std::uint64_t integer(std::string_view text) {
@@ -19,9 +20,61 @@ satlab::Coin coin(const std::string& value) {
     if(index>std::numeric_limits<std::uint32_t>::max()) throw std::runtime_error("vout out of range");
     return {value.substr(0,a),static_cast<std::uint32_t>(index),{integer(std::string_view(value).substr(b+1,c-b-1)),satlab::unhex(value.substr(c+1))}};
 }
+int inspect_batch(std::istream& input, std::ostream& output) {
+    // Bound allocation even when callers stream an oversized record without a newline.
+    constexpr std::size_t max_record = 6'000'008;
+    std::vector<char> buffer(max_record + 2);
+    std::size_t line_number = 0;
+    bool had_error = false;
+    const auto reject = [&](std::string_view code) {
+        output << "{\"line\":" << line_number << ",\"error\":\"" << code << "\"}\n";
+        had_error = true;
+    };
+
+    while (true) {
+        input.getline(buffer.data(), static_cast<std::streamsize>(buffer.size()));
+        if (input.bad()) throw std::runtime_error("could not read batch input");
+        if (input.gcount() == 0 && input.eof()) break;
+        ++line_number;
+        if (input.fail()) {
+            reject("record_too_long");
+            if (input.eof()) break;
+            input.clear();
+            input.ignore(std::numeric_limits<std::streamsize>::max(), '\n');
+            continue;
+        }
+
+        const auto length = static_cast<std::size_t>(input.gcount()) - (input.eof() ? 0 : 1);
+        if (length > max_record) {
+            reject("record_too_long");
+            continue;
+        }
+        auto record = std::string_view(buffer.data(), length);
+        if (record.ends_with('\r')) record.remove_suffix(1);
+        if (record.empty()) continue;
+        const auto delimiter = record.find(' ');
+        const auto format = record.substr(0, delimiter);
+        if (delimiter == std::string_view::npos || (format != "tx" && format != "psbt")) {
+            reject("expected_tx_or_psbt_record");
+            continue;
+        }
+        const std::string payload(record.substr(delimiter + 1));
+        try {
+            const auto result = format == "tx"
+                ? satlab::transaction_json(satlab::parse_transaction(satlab::unhex(payload)))
+                : satlab::psbt_json(satlab::parse_psbt(satlab::unbase64(payload)));
+            output << "{\"line\":" << line_number << ",\"format\":\"" << format << "\",\"result\":" << result << "}\n";
+        } catch (const std::runtime_error&) {
+            reject(format == "tx" ? "invalid_transaction" : "invalid_psbt");
+        }
+    }
+    if (input.bad() || !output) throw std::runtime_error("batch input or output failed");
+    return had_error ? 1 : 0;
+}
 void usage() {
     std::cerr << "satlab inspect RAW_HEX\n"
               << "satlab psbt BASE64\n"
+              << "satlab batch < RECORDS\n"
               << "satlab plan largest|smallest AMOUNT RATE DEST_SCRIPT CHANGE_SCRIPT TXID:VOUT:SATS:SCRIPT...\n"
               << "satlab fee-bump PARENT_FEE PARENT_VSIZE TARGET_RATE CHILD_VSIZE REPLACEMENT_VSIZE\n";
 }
@@ -33,6 +86,7 @@ int main(int argc,char** argv) {
         std::string_view command=argv[1];
         if(command=="inspect" && argc==3) std::cout<<transaction_json(parse_transaction(unhex(argv[2])))<<'\n';
         else if(command=="psbt" && argc==3) std::cout<<psbt_json(parse_psbt(unbase64(argv[2])))<<'\n';
+        else if(command=="batch" && argc==2) return inspect_batch(std::cin, std::cout);
         else if(command=="plan" && argc>=8) {
             std::string_view strategy=argv[2];
             if(strategy!="largest"&&strategy!="smallest") throw std::runtime_error("invalid strategy");

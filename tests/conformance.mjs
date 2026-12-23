@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {execFileSync} from 'node:child_process';
+import {execFileSync, spawnSync} from 'node:child_process';
 import {readFileSync} from 'node:fs';
 import {readInspectionFile} from '../docs/inspection-file.mjs';
 import {GENESIS,DEMO_COINS,DEMO_SCRIPT,CHANGE_SCRIPT,parseTransaction,parsePsbt,planPayment,feeBump,scriptType} from '../docs/bitcoin.mjs';
@@ -26,6 +26,22 @@ for (const strategy of ['largest','smallest']) {
 }
 await assert.rejects(readInspectionFile(new Blob(['not a transaction'])),/Use transaction hex/);
 await assert.rejects(readInspectionFile(new Blob([new Uint8Array(6_000_001)])),/no larger/);
+const batchPsbt = planPayment(DEMO_COINS,50000,5,DEMO_SCRIPT,CHANGE_SCRIPT).psbt;
+const batch = spawnSync(cli, ['batch'], {
+  input: ['tx '+GENESIS+'\r', '', 'psbt !!!!', 'invalid', 'x'.repeat(6_000_009), 'psbt '+batchPsbt].join('\n'),
+  encoding:'utf8',
+});
+assert.equal(batch.status,1);
+assert.deepEqual(batch.stdout.trim().split('\n').map(JSON.parse), [
+  {line:1,format:'tx',result:genesis},
+  {line:3,error:'invalid_psbt'},
+  {line:4,error:'expected_tx_or_psbt_record'},
+  {line:5,error:'record_too_long'},
+  {line:6,format:'psbt',result:native('psbt',batchPsbt)},
+]);
+const validBatch = spawnSync(cli, ['batch'], {input:'tx '+GENESIS,encoding:'utf8'});
+assert.equal(validBatch.status,0);
+assert.deepEqual(JSON.parse(validBatch.stdout).result,genesis);
 assert.deepEqual(feeBump(200,200,10,110,200),native('fee-bump','200','200','10','110','200'));
 await assert.rejects(parseTransaction(GENESIS.slice(0,-2)),/Truncated/);
 assert.throws(()=>planPayment(DEMO_COINS,200000,5,DEMO_SCRIPT,CHANGE_SCRIPT),/Insufficient/);
