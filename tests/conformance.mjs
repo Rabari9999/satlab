@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import {readFileSync} from 'node:fs';
+import {readInspectionFile} from '../docs/inspection-file.mjs';
 import {GENESIS,DEMO_COINS,DEMO_SCRIPT,CHANGE_SCRIPT,parseTransaction,parsePsbt,planPayment,feeBump,scriptType} from '../docs/bitcoin.mjs';
 const cli=process.argv[2]||'./build/satlab';
 const native=(...args)=>JSON.parse(execFileSync(cli,args,{encoding:'utf8'}));
 const genesis=await parseTransaction(GENESIS);
+const hexFile=await readInspectionFile(new Blob([GENESIS.slice(0,20)+'\n'+GENESIS.slice(20)]));
+assert.deepEqual(hexFile,{format:'tx',serialized:GENESIS});
 assert.deepEqual(genesis,native('inspect',GENESIS));
 assert.equal(genesis.txid,'4a5e1e4baab89f3a32518a88c31bc87f618f76673e2cc77ab2127b7afdeda33b');
 const segwit='02000000000101'+'1'.repeat(64)+'0000000000fdffffff010100000000000000015101015100000000';
@@ -17,7 +20,12 @@ for (const strategy of ['largest','smallest']) {
   const {selected,...portable}=plan;
   assert.deepEqual(portable,fromCli);
   assert.deepEqual(await parsePsbt(plan.psbt),native('psbt',fromCli.psbt));
+  for (const contents of [Buffer.from(plan.psbt,'base64'), plan.psbt+'\n']) {
+    assert.deepEqual(await readInspectionFile(new Blob([contents])),{format:'psbt',serialized:plan.psbt});
+  }
 }
+await assert.rejects(readInspectionFile(new Blob(['not a transaction'])),/Use transaction hex/);
+await assert.rejects(readInspectionFile(new Blob([new Uint8Array(6_000_001)])),/no larger/);
 assert.deepEqual(feeBump(200,200,10,110,200),native('fee-bump','200','200','10','110','200'));
 await assert.rejects(parseTransaction(GENESIS.slice(0,-2)),/Truncated/);
 assert.throws(()=>planPayment(DEMO_COINS,200000,5,DEMO_SCRIPT,CHANGE_SCRIPT),/Insufficient/);

@@ -10,6 +10,8 @@ SatLab helps Bitcoin developers inspect a serialized transaction, understand its
 
 The demo decodes actual binary data in the browser. The sample payment uses clearly labeled synthetic UTXOs. The regtest harness exercises real Bitcoin Core transactions with test-only coins.
 
+Open a transaction hex file or binary or Base64 PSBT directly in the inspector. Download the decoded transaction or PSBT as JSON for comparison with the CLI or your own tooling. File contents stay in the browser.
+
 ## What you can do
 
 | Operation | Supported functionality |

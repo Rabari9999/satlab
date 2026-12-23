@@ -24,8 +24,9 @@
 <div class="panel input-panel"><p class="eyebrow">INPUT</p><h2>Decode a transaction</h2><p>Paste raw transaction hex or a Base64 PSBT v0. Processing stays in this browser.</p>
 <div class="controls"><label for="format">Data format</label><select id="format"><option value="tx">Raw transaction hex</option><option value="psbt">PSBT Base64</option></select></div>
 <label for="raw">Serialized data</label><textarea id="raw" spellcheck="false" rows="7"></textarea>
+<label for="inspect-file">Open a local hex or PSBT file</label><input id="inspect-file" type="file" aria-describedby="example-note">
 <div class="button-row"><button id="decode" class="primary">Analyze transaction</button><button id="example" class="secondary">Load example</button></div><p class="small" id="example-note">Example: Bitcoin’s genesis coinbase transaction (block 0).</p><p id="inspect-error" class="error" role="alert"></p></div>
-<div class="panel result-panel"><p class="eyebrow">DECODED DATA</p><h2>Transaction overview</h2><div id="tx-result" aria-live="polite"></div></div>
+<div class="panel result-panel"><p class="eyebrow">DECODED DATA</p><h2>Transaction overview</h2><div class="button-row"><button id="download-inspection" class="secondary" type="button" disabled>Download decoded JSON</button></div><div id="tx-result" aria-live="polite"></div></div>
 </section>
 <section class="workspace hidden" id="planner">
 <div class="panel input-panel"><p class="eyebrow">UNSIGNED PAYMENT</p><h2>Fund a transaction</h2><p>Compare deterministic P2WPKH coin selection. Enter your test UTXOs, amount in satoshis and target fee rate.</p>

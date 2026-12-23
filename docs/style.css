@@ -4,3 +4,6 @@
 @media(max-width:540px){.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.metric strong.long{font-size:15px}}
 
 @media(max-width:540px){.brand small{display:none}.local,.source{white-space:nowrap}.topbar{gap:12px}.tabs{flex-wrap:wrap}.tabs .tab{padding:10px 9px;font-size:12px}}
+
+#inspect-file::file-selector-button { margin-right: 10px; padding: 5px 8px; border: 1px solid var(--border); border-radius: 4px; background: var(--panel); color: var(--fg); cursor: pointer; }
+#download-inspection:disabled { cursor: default; opacity: .55; }

@@ -1,10 +1,22 @@
 import {GENESIS,DEMO_COINS,DEMO_SCRIPT,CHANGE_SCRIPT,parseTransaction,parsePsbt,planPayment,feeBump} from './bitcoin.mjs';
+import {readInspectionFile} from './inspection-file.mjs';
 const byId=id=>document.getElementById(id);
 const fmt=n=>Number(n).toLocaleString('en-US');
 const escape=text=>String(text).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const metric=(label,value,accent=false)=>'<div class="metric"><span>'+escape(label)+'</span><strong class="'+(accent?'accent ':'')+(String(value).length>10?'long':'')+'">'+escape(value)+'</strong></div>';
 const hash=(label,value)=>'<div class="hash"><small>'+escape(label)+'</small><code>'+escape(value)+'</code></div>';
 const item=(label,title,content,details='')=>'<div class="item"><div class="row"><span class="label">'+escape(label)+'</span><strong>'+escape(title)+'</strong></div><code>'+escape(content)+'</code>'+details+'</div>';
+let inspectionVersion=0, decodedInspection=null;
+function resetInspection(){
+  decodedInspection=null;
+  byId('download-inspection').disabled=true;
+  byId('inspect-error').textContent='';
+  return ++inspectionVersion;
+}
+function inspectionError(error){
+  byId('inspect-error').textContent=error.message;
+  byId('tx-result').textContent='No valid transaction to display.';
+}
 function renderTransaction(tx,psbt){
   const outputTotal=tx.outputs.reduce((n,o)=>n+o.value_sats,0);
   const metrics=[metric('Type',tx.segwit?'SegWit':'Legacy'),metric('Virtual size',fmt(tx.vsize)+' vB'),metric('Weight',fmt(tx.weight)+' WU'),metric('Inputs',tx.inputs.length),metric('Outputs',tx.outputs.length),metric('Output sats',fmt(outputTotal),true)];
@@ -25,13 +37,42 @@ function renderTransaction(tx,psbt){
   byId('tx-result').innerHTML=content;
 }
 async function decode(){
-  byId('inspect-error').textContent='';
+  const version=resetInspection();
   try{
     const raw=byId('raw').value;
-    if(byId('format').value==='psbt'){const psbt=await parsePsbt(raw);renderTransaction(psbt.transaction,psbt);}
-    else renderTransaction(await parseTransaction(raw));
-  }catch(e){byId('inspect-error').textContent=e.message;byId('tx-result').textContent='No valid transaction to display.';}
+    const psbt=byId('format').value==='psbt'?await parsePsbt(raw):null;
+    const transaction=psbt?.transaction ?? await parseTransaction(raw);
+    if(version!==inspectionVersion)return;
+    renderTransaction(transaction,psbt);
+    decodedInspection={transaction,document:psbt ?? transaction};
+    byId('download-inspection').disabled=false;
+  }catch(error){if(version===inspectionVersion)inspectionError(error);}
 }
+byId('inspect-file').onchange=async ({target})=>{
+  const [file]=target.files;
+  target.value='';
+  if(!file)return;
+  const version=resetInspection();
+  try {
+    const {format,serialized}=await readInspectionFile(file);
+    if(version!==inspectionVersion)return;
+    byId('format').value=format;
+    byId('raw').value=serialized;
+    byId('example-note').textContent='Opened locally: '+file.name;
+    await decode();
+  } catch(error){if(version===inspectionVersion)inspectionError(error);}
+};
+byId('download-inspection').onclick=()=>{
+  if(!decodedInspection)return;
+  const {transaction,document:result}=decodedInspection;
+  const url=URL.createObjectURL(new Blob([JSON.stringify(result,null,2)+'\n'],{type:'application/json'}));
+  const link=document.createElement('a');
+  link.href=url;
+  link.download=transaction.txid+'.json';
+  link.click();
+  setTimeout(()=>URL.revokeObjectURL(url),1000);
+};
+byId('raw').addEventListener('input',()=>{resetInspection();byId('tx-result').textContent='Analyze the updated input to see its decoded data.';});
 function loadExample(){
   if(byId('format').value==='psbt'){
     byId('raw').value=planPayment(DEMO_COINS,50000,5,DEMO_SCRIPT,CHANGE_SCRIPT).psbt;
@@ -109,5 +150,5 @@ document.querySelectorAll('.tab').forEach(tab => tab.addEventListener('click', (
   selectTab(tab.dataset.tab);
   if (tab.dataset.tab === 'regtest') showRegtest();
 }));
-byId('decode').onclick=decode;byId('example').onclick=loadExample;byId('format').onchange=()=>{byId('raw').value='';byId('example-note').textContent='Paste data or load an example.';};
+byId('decode').onclick=decode;byId('example').onclick=loadExample;byId('format').onchange=()=>{resetInspection();byId('raw').value='';byId('tx-result').textContent='';byId('example-note').textContent='Paste data, open a file, or load an example.';};
 byId('plan').onclick=buildPlan;byId('sample-coins').onclick=resetPlanner;byId('calculate').onclick=compareFees;selectTab('inspect');loadExample();resetPlanner();compareFees();
