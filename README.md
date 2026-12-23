@@ -72,6 +72,15 @@ This keeps the serialized inputs off the command line and allows one process to 
 
 ### Run the browser workbench locally
 
+To install the native CLI and browser files together, use CMake's install target:
+
+```bash
+cmake --install build --prefix "$HOME/.local"
+"$HOME/.local/bin/satlab" fee-bump 200 200 10 110 200
+```
+
+The default browser asset directory within that prefix is `share/satlab`. The source checkout can also serve the workbench directly:
+
 ```bash
 python3 -m http.server 8080 --bind 127.0.0.1 --directory docs
 ```

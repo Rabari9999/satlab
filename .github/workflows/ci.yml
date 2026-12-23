@@ -17,6 +17,12 @@ jobs:
       - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
       - run: cmake --build build -j2
       - run: ctest --test-dir build --output-on-failure
+      - name: Check the installed CLI and workbench layout
+        run: |
+          cmake --install build --prefix build/staged
+          build/staged/bin/satlab fee-bump 200 200 10 110 200
+          test -f build/staged/share/satlab/index.html
+          test -f build/staged/share/satlab/inspection-file.mjs
       - name: Download pinned Bitcoin Core for regtest
         run: |
           curl --fail --silent --show-error --location --retry 3 https://bitcoincore.org/bin/bitcoin-core-29.0/bitcoin-29.0-x86_64-linux-gnu.tar.gz -o bitcoin-core.tar.gz
