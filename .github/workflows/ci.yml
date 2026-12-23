@@ -40,3 +40,10 @@ jobs:
           cmake --build build/fuzz --target satlab_fuzz -j2
           cp -R tests/fuzz-seeds build/fuzz/corpus
           ./build/fuzz/satlab_fuzz -runs=30000 -max_len=4096 build/fuzz/corpus
+  container:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t satlab:ci .
+      - run: docker run --rm satlab:ci fee-bump 200 200 10 110 200
+      - run: docker run --rm --entrypoint /usr/bin/test satlab:ci -f /workbench/index.html
