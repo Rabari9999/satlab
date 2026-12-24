@@ -71,8 +71,25 @@ int inspect_batch(std::istream& input, std::ostream& output) {
     if (input.bad() || !output) throw std::runtime_error("batch input or output failed");
     return had_error ? 1 : 0;
 }
+std::string json_escape(std::string_view text) {
+    std::string out;
+    out.reserve(text.size());
+    for (char c : text) {
+        if (c == '\\' || c == '"') { out.push_back('\\'); out.push_back(c); }
+        else out.push_back(c);
+    }
+    return out;
+}
+std::string network_hrp(std::string_view network) {
+    if (network == "mainnet" || network == "bc") return "bc";
+    if (network == "testnet" || network == "signet" || network == "tb") return "tb";
+    if (network == "regtest" || network == "bcrt") return "bcrt";
+    throw std::runtime_error("invalid network (expected mainnet, testnet, signet, or regtest)");
+}
 void usage() {
     std::cerr << "satlab inspect RAW_HEX\n"
+              << "satlab analyze RAW_HEX [mainnet|testnet|signet|regtest]\n"
+              << "satlab address SCRIPT_HEX [mainnet|testnet|signet|regtest]\n"
               << "satlab psbt BASE64\n"
               << "satlab batch < RECORDS\n"
               << "satlab plan largest|smallest AMOUNT RATE DEST_SCRIPT CHANGE_SCRIPT TXID:VOUT:SATS:SCRIPT...\n"
@@ -85,6 +102,48 @@ int main(int argc,char** argv) {
         if(argc<2) {usage();return 2;}
         std::string_view command=argv[1];
         if(command=="inspect" && argc==3) std::cout<<transaction_json(parse_transaction(unhex(argv[2])))<<'\n';
+        else if(command=="analyze" && (argc==3 || argc==4)) {
+            const auto hrp = network_hrp(argc==4 ? argv[3] : "mainnet");
+            const auto tx = parse_transaction(unhex(argv[2]));
+            std::cout<<"{\"txid\":\""<<tx.txid<<"\",\"wtxid\":\""<<tx.wtxid
+                     <<"\",\"version\":"<<tx.version
+                     <<",\"is_coinbase\":"<<(is_coinbase(tx)?"true":"false")
+                     <<",\"rbf_signaling\":"<<(is_rbf_signaling(tx)?"true":"false")
+                     <<",\"locktime\":"<<tx.locktime
+                     <<",\"locktime_kind\":\""<<locktime_kind(tx.locktime)<<"\""
+                     <<",\"inputs\":[";
+            for (std::size_t i=0;i<tx.inputs.size();++i) {
+                if (i) std::cout<<',';
+                const auto& in = tx.inputs[i];
+                const auto rel = decode_relative_locktime(tx.version, in.sequence);
+                std::cout<<"{\"txid\":\""<<in.txid<<"\",\"vout\":"<<in.index
+                         <<",\"sequence\":"<<in.sequence
+                         <<",\"script_asm\":\""<<json_escape(disassemble_script(in.script))<<"\""
+                         <<",\"relative_locktime\":{\"enabled\":"<<(rel.enabled?"true":"false")
+                         <<",\"type\":\""<<(rel.is_time?"seconds":"blocks")<<"\",\"value\":"<<rel.value<<"}}";
+            }
+            std::cout<<"],\"outputs\":[";
+            for (std::size_t i=0;i<tx.outputs.size();++i) {
+                if (i) std::cout<<',';
+                const auto& out = tx.outputs[i];
+                const auto addr = encode_bech32_address(out.script, hrp);
+                std::cout<<"{\"value_sats\":"<<out.value
+                         <<",\"type\":\""<<script_type(out.script)<<"\""
+                         <<",\"address\":"<<(addr.empty()?"null":"\""+addr+"\"")
+                         <<",\"dust_threshold_sats\":"<<dust_threshold_sats(out.script)
+                         <<",\"is_dust\":"<<(is_dust_output(out)?"true":"false")
+                         <<",\"script_asm\":\""<<json_escape(disassemble_script(out.script))<<"\"}";
+            }
+            std::cout<<"]}\n";
+        } else if(command=="address" && (argc==3 || argc==4)) {
+            const auto hrp = network_hrp(argc==4 ? argv[3] : "mainnet");
+            const auto script = unhex(argv[2]);
+            const auto addr = encode_bech32_address(script, hrp);
+            std::cout<<"{\"type\":\""<<script_type(script)<<"\",\"network_hrp\":\""<<hrp
+                     <<"\",\"address\":"<<(addr.empty()?"null":"\""+addr+"\"")
+                     <<",\"dust_threshold_sats\":"<<dust_threshold_sats(script)
+                     <<",\"script_asm\":\""<<json_escape(disassemble_script(script))<<"\"}\n";
+        }
         else if(command=="psbt" && argc==3) std::cout<<psbt_json(parse_psbt(unbase64(argv[2])))<<'\n';
         else if(command=="batch" && argc==2) return inspect_batch(std::cin, std::cout);
         else if(command=="plan" && argc>=8) {

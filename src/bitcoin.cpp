@@ -101,6 +101,69 @@ void pair(Bytes& raw, std::uint8_t type, const Bytes& value) { varbytes(raw, Byt
 std::string output_json(const Output& output) {
     return "{\"value_sats\":" + std::to_string(output.value) + ",\"script\":\"" + hex(output.script) + "\",\"type\":\"" + script_type(output.script) + "\"}";
 }
+std::uint32_t bech32_polymod(const std::vector<std::uint8_t>& values) {
+    static constexpr std::array<std::uint32_t, 5> generator{
+        0x3b6a57b2u, 0x26508e6du, 0x1ea119fau, 0x3d4233ddu, 0x2a1462b3u
+    };
+    std::uint32_t chk = 1;
+    for (auto v : values) {
+        std::uint32_t top = chk >> 25;
+        chk = ((chk & 0x1ffffffu) << 5) ^ v;
+        for (int i = 0; i < 5; ++i) {
+            if ((top >> i) & 1u) chk ^= generator[static_cast<std::size_t>(i)];
+        }
+    }
+    return chk;
+}
+std::vector<std::uint8_t> bech32_hrp_expand(const std::string& hrp) {
+    std::vector<std::uint8_t> out;
+    out.reserve(hrp.size() * 2 + 1);
+    for (char c : hrp) out.push_back(static_cast<std::uint8_t>(static_cast<unsigned char>(c) >> 5));
+    out.push_back(0);
+    for (char c : hrp) out.push_back(static_cast<std::uint8_t>(static_cast<unsigned char>(c) & 31));
+    return out;
+}
+bool convert_bits(const std::vector<std::uint8_t>& in, unsigned frombits, unsigned tobits, bool pad, std::vector<std::uint8_t>& out) {
+    std::uint32_t acc = 0;
+    unsigned bits = 0;
+    const std::uint32_t maxv = (1u << tobits) - 1u;
+    const std::uint32_t max_acc = (1u << (frombits + tobits - 1u)) - 1u;
+    for (auto value : in) {
+        if ((value >> frombits) != 0) return false;
+        acc = ((acc << frombits) | value) & max_acc;
+        bits += frombits;
+        while (bits >= tobits) {
+            bits -= tobits;
+            out.push_back(static_cast<std::uint8_t>((acc >> bits) & maxv));
+        }
+    }
+    if (pad) {
+        if (bits > 0) out.push_back(static_cast<std::uint8_t>((acc << (tobits - bits)) & maxv));
+    } else if (bits >= frombits || ((acc << (tobits - bits)) & maxv) != 0) {
+        return false;
+    }
+    return true;
+}
+const char* opcode_name(std::uint8_t op) {
+    switch (op) {
+        case 0x00: return "OP_0";
+        case 0x4f: return "OP_1NEGATE";
+        case 0x51: return "OP_1"; case 0x52: return "OP_2"; case 0x53: return "OP_3"; case 0x54: return "OP_4";
+        case 0x55: return "OP_5"; case 0x56: return "OP_6"; case 0x57: return "OP_7"; case 0x58: return "OP_8";
+        case 0x59: return "OP_9"; case 0x5a: return "OP_10"; case 0x5b: return "OP_11"; case 0x5c: return "OP_12";
+        case 0x5d: return "OP_13"; case 0x5e: return "OP_14"; case 0x5f: return "OP_15"; case 0x60: return "OP_16";
+        case 0x61: return "OP_NOP"; case 0x63: return "OP_IF"; case 0x64: return "OP_NOTIF"; case 0x67: return "OP_ELSE";
+        case 0x68: return "OP_ENDIF"; case 0x69: return "OP_VERIFY"; case 0x6a: return "OP_RETURN";
+        case 0x6b: return "OP_TOALTSTACK"; case 0x6c: return "OP_FROMALTSTACK"; case 0x6e: return "OP_2DUP";
+        case 0x75: return "OP_DROP"; case 0x76: return "OP_DUP"; case 0x77: return "OP_NIP"; case 0x78: return "OP_OVER";
+        case 0x7c: return "OP_SWAP"; case 0x82: return "OP_SIZE"; case 0x87: return "OP_EQUAL"; case 0x88: return "OP_EQUALVERIFY";
+        case 0x93: return "OP_ADD"; case 0x94: return "OP_SUB"; case 0xa5: return "OP_WITHIN";
+        case 0xa9: return "OP_HASH160"; case 0xaa: return "OP_HASH256"; case 0xac: return "OP_CHECKSIG";
+        case 0xad: return "OP_CHECKSIGVERIFY"; case 0xae: return "OP_CHECKMULTISIG"; case 0xaf: return "OP_CHECKMULTISIGVERIFY";
+        case 0xb1: return "OP_CHECKLOCKTIMEVERIFY"; case 0xb2: return "OP_CHECKSEQUENCEVERIFY"; case 0xba: return "OP_CHECKSIGADD";
+        default: return nullptr;
+    }
+}
 }
 
 Bytes unhex(const std::string& text) {
@@ -143,6 +206,103 @@ std::string script_type(const Bytes& s) {
     if (s.size()==34 && s[0]==0x51 && s[1]==32) return "P2TR";
     if (!s.empty() && s[0]==0x6a) return "OP_RETURN";
     return "unknown";
+}
+bool is_coinbase_input(const Input& input) {
+    return input.index == 0xffffffffu && input.txid == std::string(64, '0');
+}
+bool is_coinbase(const Transaction& tx) {
+    return tx.inputs.size() == 1 && is_coinbase_input(tx.inputs.front());
+}
+bool is_rbf_signaling(const Transaction& tx) {
+    for (const auto& input : tx.inputs) {
+        if (input.sequence < 0xfffffffeu) return true;
+    }
+    return false;
+}
+std::string locktime_kind(std::uint32_t locktime) {
+    if (locktime == 0) return "none";
+    return locktime < 500'000'000u ? "block_height" : "unix_timestamp";
+}
+RelativeLocktime decode_relative_locktime(std::uint32_t version, std::uint32_t sequence) {
+    if (version < 2 || (sequence & (1u << 31)) != 0) return {false, false, 0};
+    const bool is_time = (sequence & (1u << 22)) != 0;
+    const std::uint32_t raw = sequence & 0xffffu;
+    return {true, is_time, is_time ? raw * 512u : raw};
+}
+std::uint64_t dust_threshold_sats(const Bytes& script) {
+    const auto type = script_type(script);
+    if (type == "OP_RETURN") return 0;
+    if (type == "P2WPKH") return 294;
+    if (type == "P2WSH") return 330;
+    if (type == "P2TR") return 330;
+    if (type == "P2SH") return 540;
+    return 546;
+}
+bool is_dust_output(const Output& output) {
+    const auto type = script_type(output.script);
+    if (type == "OP_RETURN") return false;
+    return output.value < dust_threshold_sats(output.script);
+}
+std::string disassemble_script(const Bytes& script) {
+    std::ostringstream out;
+    std::size_t i = 0;
+    bool first = true;
+    auto sep = [&]() { if (!first) out << ' '; first = false; };
+    while (i < script.size()) {
+        const std::uint8_t op = script[i++];
+        if (op >= 0x01 && op <= 0x4b) {
+            sep();
+            const std::size_t len = op;
+            if (len > script.size() - i) { out << "[truncated push " << len << "]"; break; }
+            out << hex(Bytes(script.begin() + static_cast<std::ptrdiff_t>(i), script.begin() + static_cast<std::ptrdiff_t>(i + len)));
+            i += len;
+        } else if (op == 0x4c || op == 0x4d || op == 0x4e) {
+            sep();
+            const std::size_t width = (op == 0x4c) ? 1 : (op == 0x4d ? 2 : 4);
+            if (width > script.size() - i) { out << "[truncated pushdata]"; break; }
+            std::size_t len = 0;
+            for (std::size_t b = 0; b < width; ++b) len |= std::size_t(script[i++]) << (b * 8);
+            if (len > script.size() - i) { out << "[truncated pushdata " << len << "]"; break; }
+            out << hex(Bytes(script.begin() + static_cast<std::ptrdiff_t>(i), script.begin() + static_cast<std::ptrdiff_t>(i + len)));
+            i += len;
+        } else {
+            sep();
+            if (const char* name = opcode_name(op)) out << name;
+            else out << "OP_UNKNOWN_0x" << hex(Bytes{op});
+        }
+    }
+    return out.str();
+}
+std::string encode_bech32_address(const Bytes& script, const std::string& hrp) {
+    require(!hrp.empty() && hrp.size() <= 83, "invalid bech32 HRP");
+    const auto type = script_type(script);
+    std::uint8_t version = 0;
+    Bytes program;
+    if (type == "P2WPKH") {
+        version = 0;
+        program.assign(script.begin() + 2, script.end());
+    } else if (type == "P2WSH") {
+        version = 0;
+        program.assign(script.begin() + 2, script.end());
+    } else if (type == "P2TR") {
+        version = 1;
+        program.assign(script.begin() + 2, script.end());
+    } else {
+        return "";
+    }
+    std::vector<std::uint8_t> data;
+    data.push_back(version);
+    require(convert_bits(program, 8, 5, true, data), "failed to encode witness program");
+    const std::uint32_t spec = (version == 0) ? 1u : 0x2bc830a3u;
+    auto values = bech32_hrp_expand(hrp);
+    values.insert(values.end(), data.begin(), data.end());
+    values.resize(values.size() + 6, 0);
+    const std::uint32_t polymod = bech32_polymod(values) ^ spec;
+    static constexpr char charset[] = "qpzry9x8gf2tvdw0s3jn54khce6mua7l";
+    std::string result = hrp + "1";
+    for (auto d : data) result.push_back(charset[d]);
+    for (int i = 0; i < 6; ++i) result.push_back(charset[(polymod >> (5 * (5 - i))) & 31u]);
+    return result;
 }
 Transaction parse_transaction(const Bytes& raw) {
     Reader reader(raw); Transaction tx{}; tx.version = static_cast<std::uint32_t>(reader.le(4));

@@ -17,6 +17,7 @@ Open a transaction hex file or binary or Base64 PSBT directly in the inspector. 
 | Operation | Supported functionality |
 | --- | --- |
 | Inspect raw transactions | Legacy and SegWit decoding, TXID and WTXID, serialized size, transaction weight, vsize, scripts, witness stacks and sequence numbers |
+| Analyze transaction metadata | Coinbase and BIP 125 RBF signaling detection, `nLockTime` classification, BIP 68 relative timelock decoding, script disassembly, output dust thresholds, and Bech32/Bech32m addresses (BIP 173/350) |
 | Analyze a PSBT | BIP 174 PSBT v0, unsigned transaction, supplied prevouts, fee if all input values are available |
 | Plan a payment | P2WPKH UTXOs, largest-first or smallest-first greedy selection, integer-satoshi accounting, estimated fees and change, export an unsigned PSBT |
 | Compare fee bumping | Illustrative replacement-by-fee (RBF) and child-pays-for-parent (CPFP) calculations |
@@ -53,6 +54,8 @@ For a Homebrew OpenSSL installation, add `-DOPENSSL_ROOT_DIR="$(brew --prefix op
 
 ```bash
 ./build/satlab inspect RAW_HEX
+./build/satlab analyze RAW_HEX [mainnet|testnet|signet|regtest]
+./build/satlab address SCRIPT_HEX [mainnet|testnet|signet|regtest]
 ./build/satlab psbt BASE64
 ./build/satlab plan largest AMOUNT_SATS RATE_SAT_VB DEST_SCRIPT CHANGE_SCRIPT TXID:VOUT:SATS:SCRIPT
 ./build/satlab fee-bump 200 200 10 110 200
